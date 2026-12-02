@@ -1,0 +1,1144 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>あわつぶし - 爽快プチプチゲーム</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: 視認性の高い丸ゴシック体 (Zen Maru Gothic) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@700;900&display=swap" rel="stylesheet">
+    <style>
+        /* スマホブラウザでの誤操作・ズーム・スクロール・長押しメニューを徹底防止 */
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+            -webkit-touch-callout: none;
+            -webkit-user-select: none;
+            user-select: none;
+            touch-action: manipulation;
+        }
+
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            position: fixed; /* iOSのバウンススクロール防止 */
+            font-family: 'Zen Maru Gothic', sans-serif;
+            background: linear-gradient(180deg, #e0f2fe 0%, #bae6fd 50%, #7dd3fc 100%);
+        }
+
+        /* 立体感のある押しやすい大きなボタン */
+        .big-btn {
+            transition: transform 0.08s cubic-bezier(0.34, 1.56, 0.64, 1), filter 0.1s;
+            box-shadow: 0 8px 0 rgba(0, 0, 0, 0.2), 0 12px 20px rgba(0, 0, 0, 0.15);
+        }
+        .big-btn:active {
+            transform: translateY(6px);
+            box-shadow: 0 2px 0 rgba(0, 0, 0, 0.2), 0 4px 8px rgba(0, 0, 0, 0.15);
+        }
+
+        /* 画面が軽く揺れる心地よいフィードバック */
+        @keyframes micro-shake {
+            0% { transform: translate(0, 0); }
+            25% { transform: translate(-2px, 2px); }
+            50% { transform: translate(2px, -2px); }
+            75% { transform: translate(-1px, -1px); }
+            100% { transform: translate(0, 0); }
+        }
+        .shake-effect {
+            animation: micro-shake 0.12s ease-out;
+        }
+
+        /* タイトルロゴのふわふわアニメーション */
+        @keyframes float-logo {
+            0%, 100% { transform: translateY(0px); }
+            50% { transform: translateY(-6px); }
+        }
+        .logo-float {
+            animation: float-logo 3s ease-in-out infinite;
+        }
+
+        /* キャンバスのスタイル */
+        #gameCanvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+    </style>
+</head>
+<body class="text-slate-900">
+
+    <!-- メインコンテナ（画面揺れ対象） -->
+    <div id="appContainer" class="relative w-full h-full flex flex-col justify-between overflow-hidden">
+
+        <!-- 常時表示のトップバー（サウンド切替＆ゲーム中のやめるボタン） -->
+        <header class="z-20 flex items-center justify-between px-4 pt-3 pb-2 pointer-events-none">
+            <!-- ゲーム中のみ表示される中断ボタン -->
+            <button id="quitBtn" class="pointer-events-auto hidden bg-white/95 border-4 border-slate-400 text-slate-800 font-black text-lg sm:text-xl px-4 py-2 rounded-2xl shadow-md active:scale-95">
+                ✕ やめる
+            </button>
+            <div id="headerSpacer" class="w-4"></div>
+
+            <!-- サウンドON/OFFボタン（大きく分かりやすく） -->
+            <button id="soundToggleBtn" class="pointer-events-auto flex items-center gap-2 bg-white/95 border-4 border-sky-500 text-sky-900 font-black text-lg sm:text-xl px-4 py-2 rounded-2xl shadow-md active:scale-95" aria-label="おとのきりかえ">
+                <span id="soundIcon" class="text-2xl">🔊</span>
+                <span id="soundText">おと：あり</span>
+            </button>
+        </header>
+
+        <!-- プレイ中のスコア・のこり時間ヘッダー -->
+        <div id="hudPanel" class="z-10 hidden px-4 pb-2 pointer-events-none">
+            <div class="max-w-xl mx-auto grid grid-cols-2 gap-3">
+                <!-- スコア表示 -->
+                <div class="bg-white/95 border-4 border-blue-500 rounded-3xl px-4 py-2 text-center shadow-lg">
+                    <div class="text-sm sm:text-base font-black text-blue-700 leading-tight">とくてん</div>
+                    <div id="scoreDisplay" class="text-3xl sm:text-4xl font-black text-slate-900 tracking-tight">0</div>
+                </div>
+                <!-- のこり時間表示 -->
+                <div id="timeBox" class="bg-white/95 border-4 border-emerald-500 rounded-3xl px-4 py-2 text-center shadow-lg transition-colors">
+                    <div class="text-sm sm:text-base font-black text-emerald-700 leading-tight">のこりじかん</div>
+                    <div id="timeDisplay" class="text-3xl sm:text-4xl font-black text-slate-900 tracking-tight">60びょう</div>
+                </div>
+            </div>
+            <!-- コンボ表示エリア -->
+            <div class="h-10 flex items-center justify-center mt-1">
+                <div id="comboBadge" class="hidden bg-amber-400 border-4 border-white text-slate-900 font-black text-xl sm:text-2xl px-5 py-0.5 rounded-full shadow-md transform transition-transform">
+                    🔥 2れんぞく！
+                </div>
+            </div>
+        </div>
+
+        <!-- ゲーム用フルスクリーンCanvas -->
+        <canvas id="gameCanvas" class="absolute inset-0 z-0"></canvas>
+
+        <!-- ==========================================
+             1. タイトル＆難易度選択画面
+        =========================================== -->
+        <main id="startScreen" class="z-20 flex-1 flex flex-col items-center justify-center px-4 pb-6 overflow-y-auto">
+            <div class="w-full max-w-md bg-white/95 backdrop-blur-sm border-4 border-sky-400 rounded-[2rem] p-5 sm:p-6 shadow-2xl text-center">
+                
+                <!-- タイトルロゴ -->
+                <div class="logo-float mb-2">
+                    <span class="inline-block bg-sky-100 text-sky-800 border-2 border-sky-300 font-black text-sm sm:text-base px-4 py-1 rounded-full mb-1">
+                        ゆびで プチプチ！
+                    </span>
+                    <h1 class="text-4xl sm:text-5xl font-black text-sky-600 tracking-wider drop-shadow-sm">
+                        あわつぶし
+                    </h1>
+                </div>
+
+                <p class="text-base sm:text-lg font-bold text-slate-700 mb-4 leading-snug">
+                    うかんでくる あわを<br>
+                    ゆびで ポンポン つぶそう！
+                </p>
+
+                <!-- 難易度選択ボタン（3段階＋のんびりモード） -->
+                <div class="space-y-3">
+                    <!-- 1. やさしい -->
+                    <button onclick="startGame('easy')" class="big-btn w-full bg-emerald-500 hover:bg-emerald-600 border-4 border-emerald-700 text-white rounded-3xl py-3.5 px-5 flex items-center justify-between">
+                        <div class="text-left">
+                            <div class="text-2xl sm:text-3xl font-black leading-none">やさしい</div>
+                            <div class="text-sm sm:text-base font-bold text-emerald-100 mt-1">おおきい泡・ゆっくり (60びょう)</div>
+                        </div>
+                        <div class="text-right bg-emerald-700/60 px-3 py-1.5 rounded-2xl">
+                            <div class="text-xs font-bold text-emerald-100">さいこう</div>
+                            <div id="best-easy" class="text-lg sm:text-xl font-black">0</div>
+                        </div>
+                    </button>
+
+                    <!-- 2. ふつう -->
+                    <button onclick="startGame('normal')" class="big-btn w-full bg-amber-500 hover:bg-amber-600 border-4 border-amber-700 text-white rounded-3xl py-3.5 px-5 flex items-center justify-between">
+                        <div class="text-left">
+                            <div class="text-2xl sm:text-3xl font-black leading-none">ふつう</div>
+                            <div class="text-sm sm:text-base font-bold text-amber-100 mt-1">ちょうどいい速さ (45びょう)</div>
+                        </div>
+                        <div class="text-right bg-amber-700/60 px-3 py-1.5 rounded-2xl">
+                            <div class="text-xs font-bold text-amber-100">さいこう</div>
+                            <div id="best-normal" class="text-lg sm:text-xl font-black">0</div>
+                        </div>
+                    </button>
+
+                    <!-- 3. むずかしい -->
+                    <button onclick="startGame('hard')" class="big-btn w-full bg-rose-500 hover:bg-rose-600 border-4 border-rose-700 text-white rounded-3xl py-3.5 px-5 flex items-center justify-between">
+                        <div class="text-left">
+                            <div class="text-2xl sm:text-3xl font-black leading-none">むずかしい</div>
+                            <div class="text-sm sm:text-base font-bold text-rose-100 mt-1">どんどん出る・おじゃま泡あり (30びょう)</div>
+                        </div>
+                        <div class="text-right bg-rose-700/60 px-3 py-1.5 rounded-2xl">
+                            <div class="text-xs font-bold text-rose-100">さいこう</div>
+                            <div id="best-hard" class="text-lg sm:text-xl font-black">0</div>
+                        </div>
+                    </button>
+
+                    <!-- おまけ：時間制限なし（高齢者の方も焦らず楽しめる） -->
+                    <button onclick="startGame('endless')" class="big-btn w-full bg-sky-500 hover:bg-sky-600 border-4 border-sky-700 text-white rounded-3xl py-2.5 px-5 flex items-center justify-between mt-2">
+                        <div class="text-left">
+                            <div class="text-xl sm:text-2xl font-black leading-none">じかんせいげんなし</div>
+                            <div class="text-xs sm:text-sm font-bold text-sky-100 mt-0.5">とけいを気にせず ずっとプチプチ！</div>
+                        </div>
+                        <span class="text-2xl">♾️</span>
+                    </button>
+                </div>
+
+                <!-- ルール説明ミニガイド -->
+                <div class="mt-4 pt-3 border-t-2 border-slate-200 flex justify-around text-sm sm:text-base font-black text-slate-700">
+                    <div class="flex items-center gap-1.5">
+                        <span class="inline-block w-5 h-5 rounded-full bg-amber-400 border-2 border-amber-600"></span>
+                        <span>きんいろ＝高とくてん！</span>
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                        <span class="inline-block w-5 h-5 rounded-full bg-purple-700 border-2 border-purple-950"></span>
+                        <span>むらさき＝さわらないで</span>
+                    </div>
+                </div>
+            </div>
+        </main>
+
+        <!-- ==========================================
+             2. リザルト（結果発表）画面
+        =========================================== -->
+        <section id="resultScreen" class="z-20 hidden flex-1 flex flex-col items-center justify-center px-4 pb-6">
+            <div class="w-full max-w-md bg-white/95 backdrop-blur-sm border-4 border-amber-400 rounded-[2rem] p-6 shadow-2xl text-center">
+                
+                <div id="resultTitle" class="text-3xl sm:text-4xl font-black text-slate-800 mb-1">
+                    しゅうりょう！
+                </div>
+                <div id="resultDifficultyLabel" class="inline-block bg-slate-200 text-slate-800 font-black text-base px-4 py-1 rounded-full mb-4">
+                    コース：やさしい
+                </div>
+
+                <!-- 新記録バッジ -->
+                <div id="newRecordBadge" class="hidden mb-3 bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-400 border-4 border-amber-600 text-slate-900 font-black text-xl sm:text-2xl py-2 px-4 rounded-2xl shadow-md animate-bounce">
+                    🎉 さいこうきろく こうしん！ 🎉
+                </div>
+
+                <!-- 今回のスコア -->
+                <div class="bg-sky-50 border-4 border-sky-300 rounded-3xl p-4 mb-4">
+                    <div class="text-lg font-black text-sky-800">こんかいの とくてん</div>
+                    <div id="finalScoreDisplay" class="text-5xl sm:text-6xl font-black text-sky-600 my-1">0</div>
+                    <div class="flex justify-center gap-6 mt-2 pt-2 border-t-2 border-sky-200 text-base sm:text-lg font-black text-slate-700">
+                        <div>つぶした数: <span id="poppedCountDisplay" class="text-sky-700">0</span>こ</div>
+                        <div>さいだい連続: <span id="maxComboDisplay" class="text-amber-600">0</span>回</div>
+                    </div>
+                </div>
+
+                <!-- ハイスコア表示 -->
+                <div id="resultBestBox" class="text-lg font-black text-slate-600 mb-5">
+                    これまでの さいこうきろく：<span id="resultBestScore" class="text-2xl text-slate-900">0</span>
+                </div>
+
+                <!-- アクションボタン -->
+                <div class="space-y-3">
+                    <button id="retryBtn" class="big-btn w-full bg-emerald-500 hover:bg-emerald-600 border-4 border-emerald-700 text-white text-2xl sm:text-3xl font-black py-4 rounded-3xl">
+                        🔄 もういちど あそぶ
+                    </button>
+                    <button onclick="showStartScreen()" class="big-btn w-full bg-slate-200 hover:bg-slate-300 border-4 border-slate-400 text-slate-800 text-xl sm:text-2xl font-black py-3.5 rounded-3xl">
+                        🏠 さいしょに もどる
+                    </button>
+                </div>
+            </div>
+        </section>
+
+    </div>
+
+    <script>
+        /**
+         * ============================================================================
+         * 1. サウンドエンジン (Web Audio API - 外部ファイル不要・連打対応)
+         * ============================================================================
+         */
+        class BubbleSoundEngine {
+            constructor() {
+                this.ctx = null;
+                this.enabled = true;
+            }
+
+            // ユーザー操作時にAudioContextを初期化・再開（iOS/Android Safari/Chrome対策）
+            unlock() {
+                if (!this.ctx) {
+                    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                    if (AudioCtx) {
+                        this.ctx = new AudioCtx();
+                    }
+                }
+                if (this.ctx && this.ctx.state === 'suspended') {
+                    this.ctx.resume().catch(() => {});
+                }
+            }
+
+            toggle() {
+                this.enabled = !this.enabled;
+                if (this.enabled) {
+                    this.unlock();
+                    this.playPop(1.2);
+                }
+                return this.enabled;
+            }
+
+            /**
+             * 気持ちの良い「プチッ！」「パチン！」という泡の破裂音
+             * @param {number} pitchMultiplier - コンボやサイズに応じた音程倍率
+             */
+            playPop(pitchMultiplier = 1.0) {
+                if (!this.enabled) return;
+                this.unlock();
+                if (!this.ctx) return;
+
+                try {
+                    const now = this.ctx.currentTime;
+                    // 毎回わずかにピッチをランダム化して飽きさせない
+                    const randomDetune = 0.92 + Math.random() * 0.18;
+                    const baseFreq = 320 * pitchMultiplier * randomDetune;
+
+                    // 1. 泡の空気圧が弾けるサイン波スイープ（ポッ！という芯の音）
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(baseFreq, now);
+                    osc.frequency.exponentialRampToValueAtTime(baseFreq * 2.8, now + 0.065);
+
+                    gain.gain.setValueAtTime(0.45, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start(now);
+                    osc.stop(now + 0.08);
+
+                    // 2. 水膜が破れる高周波クリックノイズ（パチン！という輪郭）
+                    const osc2 = this.ctx.createOscillator();
+                    const gain2 = this.ctx.createGain();
+                    osc2.type = 'triangle';
+                    osc2.frequency.setValueAtTime(baseFreq * 2.2, now);
+                    osc2.frequency.exponentialRampToValueAtTime(90, now + 0.035);
+
+                    gain2.gain.setValueAtTime(0.25, now);
+                    gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
+
+                    osc2.connect(gain2);
+                    gain2.connect(this.ctx.destination);
+                    osc2.start(now);
+                    osc2.stop(now + 0.045);
+                } catch (e) {
+                    // 音声エラーは無視してゲーム進行を妨げない
+                }
+            }
+
+            /**
+             * 金色のレア泡をつぶした時のキラキラ和音サウンド
+             */
+            playGoldenPop() {
+                if (!this.enabled) return;
+                this.unlock();
+                if (!this.ctx) return;
+
+                this.playPop(1.3);
+                try {
+                    const now = this.ctx.currentTime;
+                    const notes = [1046.5, 1318.5, 1568.0, 2093.0]; // ド・ミ・ソ・高いド
+                    notes.forEach((freq, idx) => {
+                        const osc = this.ctx.createOscillator();
+                        const gain = this.ctx.createGain();
+                        osc.type = 'sine';
+                        const start = now + idx * 0.045;
+                        osc.frequency.setValueAtTime(freq, start);
+
+                        gain.gain.setValueAtTime(0.22, start);
+                        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.25);
+
+                        osc.connect(gain);
+                        gain.connect(this.ctx.destination);
+                        osc.start(start);
+                        osc.stop(start + 0.26);
+                    });
+                } catch (e) {}
+            }
+
+            /**
+             * おじゃま泡（紫）を触ってしまった時の低いブザー音
+             */
+            playBadPop() {
+                if (!this.enabled) return;
+                this.unlock();
+                if (!this.ctx) return;
+
+                try {
+                    const now = this.ctx.currentTime;
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(140, now);
+                    osc.frequency.linearRampToValueAtTime(85, now + 0.22);
+
+                    gain.gain.setValueAtTime(0.3, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start(now);
+                    osc.stop(now + 0.25);
+                } catch (e) {}
+            }
+
+            /**
+             * ゲーム終了時のファンファーレ
+             */
+            playFinish() {
+                if (!this.enabled) return;
+                this.unlock();
+                if (!this.ctx) return;
+
+                try {
+                    const now = this.ctx.currentTime;
+                    const melody = [523.25, 659.25, 783.99, 1046.5];
+                    melody.forEach((freq, i) => {
+                        const osc = this.ctx.createOscillator();
+                        const gain = this.ctx.createGain();
+                        osc.type = 'triangle';
+                        const t = now + i * 0.1;
+                        osc.frequency.setValueAtTime(freq, t);
+                        gain.gain.setValueAtTime(0.28, t);
+                        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.4);
+                        osc.connect(gain);
+                        gain.connect(this.ctx.destination);
+                        osc.start(t);
+                        osc.stop(t + 0.42);
+                    });
+                } catch (e) {}
+            }
+        }
+
+        const sound = new BubbleSoundEngine();
+
+        /**
+         * ============================================================================
+         * 2. ゲーム設定・状態管理
+         * ============================================================================
+         */
+        const DIFFICULTY_CONFIG = {
+            easy: {
+                label: 'やさしい',
+                duration: 60,
+                spawnInterval: 650,     // 出現間隔(ms)
+                maxBubbles: 14,         // 画面内の最大泡数
+                minRadius: 46,          // 大きくて押しやすいサイズ
+                maxRadius: 64,
+                speedMin: 0.7,
+                speedMax: 1.4,
+                goldenChance: 0.12,     // 金色の泡の確率
+                badChance: 0.0          // おじゃま泡なし
+            },
+            normal: {
+                label: 'ふつう',
+                duration: 45,
+                spawnInterval: 450,
+                maxBubbles: 20,
+                minRadius: 38,
+                maxRadius: 56,
+                speedMin: 1.2,
+                speedMax: 2.3,
+                goldenChance: 0.14,
+                badChance: 0.0
+            },
+            hard: {
+                label: 'むずかしい',
+                duration: 30,
+                spawnInterval: 290,
+                maxBubbles: 28,
+                minRadius: 34,
+                maxRadius: 50,
+                speedMin: 1.8,
+                speedMax: 3.4,
+                goldenChance: 0.16,
+                badChance: 0.14         // おじゃま泡（紫）が出現
+            },
+            endless: {
+                label: 'じかんせいげんなし',
+                duration: Infinity,
+                spawnInterval: 520,
+                maxBubbles: 18,
+                minRadius: 42,
+                maxRadius: 60,
+                speedMin: 0.9,
+                speedMax: 1.8,
+                goldenChance: 0.15,
+                badChance: 0.0
+            }
+        };
+
+        const BUBBLE_COLORS = [
+            { fill: 'rgba(56, 189, 248, 0.72)', stroke: '#0284c7', highlight: '#ffffff' }, // スカイブルー
+            { fill: 'rgba(244, 114, 182, 0.72)', stroke: '#db2777', highlight: '#ffffff' }, // ピンク
+            { fill: 'rgba(52, 211, 153, 0.72)', stroke: '#059669', highlight: '#ffffff' }, // エメラルド
+            { fill: 'rgba(167, 139, 250, 0.72)', stroke: '#7c3aed', highlight: '#ffffff' }, // ラベンダー
+            { fill: 'rgba(251, 146, 60, 0.72)', stroke: '#ea580c', highlight: '#ffffff' }   // オレンジ
+        ];
+
+        const state = {
+            mode: 'title',          // 'title' | 'playing' | 'result'
+            difficulty: 'easy',
+            score: 0,
+            poppedCount: 0,
+            combo: 0,
+            maxCombo: 0,
+            lastPopTime: 0,
+            timeLeft: 60,
+            lastFrameTime: 0,
+            spawnTimer: 0,
+            bubbles: [],
+            particles: [],
+            ripples: [],
+            floatingTexts: [],
+            highScores: {
+                easy: 0,
+                normal: 0,
+                hard: 0,
+                endless: 0
+            }
+        };
+
+        // DOM要素の取得
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const appContainer = document.getElementById('appContainer');
+        const startScreen = document.getElementById('startScreen');
+        const resultScreen = document.getElementById('resultScreen');
+        const hudPanel = document.getElementById('hudPanel');
+        const quitBtn = document.getElementById('quitBtn');
+        const headerSpacer = document.getElementById('headerSpacer');
+        const soundToggleBtn = document.getElementById('soundToggleBtn');
+        const soundIcon = document.getElementById('soundIcon');
+        const soundText = document.getElementById('soundText');
+
+        const scoreDisplay = document.getElementById('scoreDisplay');
+        const timeDisplay = document.getElementById('timeDisplay');
+        const timeBox = document.getElementById('timeBox');
+        const comboBadge = document.getElementById('comboBadge');
+
+        /**
+         * ============================================================================
+         * 3. ハイスコアの保存・読み込み (localStorage)
+         * ============================================================================
+         */
+        function loadHighScores() {
+            try {
+                const saved = localStorage.getItem('awatubushi_highscores_v1');
+                if (saved) {
+                    const parsed = JSON.parse(saved);
+                    state.highScores = { ...state.highScores, ...parsed };
+                }
+            } catch (e) {}
+            updateHighScoreUI();
+        }
+
+        function saveHighScore(diff, score) {
+            if (score > (state.highScores[diff] || 0)) {
+                state.highScores[diff] = score;
+                try {
+                    localStorage.setItem('awatubushi_highscores_v1', JSON.stringify(state.highScores));
+                } catch (e) {}
+                updateHighScoreUI();
+                return true;
+            }
+            return false;
+        }
+
+        function updateHighScoreUI() {
+            document.getElementById('best-easy').textContent = state.highScores.easy.toLocaleString();
+            document.getElementById('best-normal').textContent = state.highScores.normal.toLocaleString();
+            document.getElementById('best-hard').textContent = state.highScores.hard.toLocaleString();
+        }
+
+        /**
+         * ============================================================================
+         * 4. 画面リサイズ・背景デコレーション泡
+         * ============================================================================
+         */
+        let canvasWidth = 0;
+        let canvasHeight = 0;
+
+        function resizeCanvas() {
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            canvasWidth = window.innerWidth;
+            canvasHeight = window.innerHeight;
+            canvas.width = canvasWidth * dpr;
+            canvas.height = canvasHeight * dpr;
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+
+        window.addEventListener('resize', resizeCanvas);
+
+        /**
+         * ============================================================================
+         * 5. 泡・パーティクル・波紋・スコアポップアップの生成と更新
+         * ============================================================================
+         */
+        function spawnBubble(isDecorative = false) {
+            const cfg = DIFFICULTY_CONFIG[state.difficulty];
+            const radius = isDecorative
+                ? 25 + Math.random() * 35
+                : cfg.minRadius + Math.random() * (cfg.maxRadius - cfg.minRadius);
+
+            const margin = radius + 12;
+            const x = margin + Math.random() * Math.max(10, canvasWidth - margin * 2);
+            const y = canvasHeight + radius + 10;
+
+            let type = 'normal'; // 'normal' | 'golden' | 'bad'
+            if (!isDecorative) {
+                const r = Math.random();
+                if (r < cfg.badChance) {
+                    type = 'bad';
+                } else if (r < cfg.badChance + cfg.goldenChance) {
+                    type = 'golden';
+                }
+            }
+
+            const speed = isDecorative
+                ? 0.6 + Math.random() * 0.8
+                : cfg.speedMin + Math.random() * (cfg.speedMax - cfg.speedMin);
+
+            const colorTheme = BUBBLE_COLORS[Math.floor(Math.random() * BUBBLE_COLORS.length)];
+
+            state.bubbles.push({
+                x,
+                y,
+                radius,
+                type,
+                vy: speed * (type === 'golden' ? 1.25 : 1.0),
+                wobblePhase: Math.random() * Math.PI * 2,
+                wobbleSpeed: 0.02 + Math.random() * 0.025,
+                wobbleAmp: 0.6 + Math.random() * 1.1,
+                scale: 1,
+                color: colorTheme
+            });
+        }
+
+        function createPopEffects(x, y, radius, type) {
+            // 1. 波紋エフェクト
+            state.ripples.push({
+                x,
+                y,
+                radius: radius * 0.6,
+                maxRadius: radius * 1.9,
+                alpha: 0.85,
+                color: type === 'golden' ? '#f59e0b' : (type === 'bad' ? '#581c87' : '#ffffff')
+            });
+
+            // 2. 水しぶきパーティクル
+            const count = type === 'golden' ? 20 : 12;
+            for (let i = 0; i < count; i++) {
+                const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
+                const speed = 3 + Math.random() * 6.5;
+                state.particles.push({
+                    x,
+                    y,
+                    vx: Math.cos(angle) * speed,
+                    vy: Math.sin(angle) * speed,
+                    radius: 4 + Math.random() * 6,
+                    alpha: 1.0,
+                    color: type === 'golden'
+                        ? (i % 2 === 0 ? '#fbbf24' : '#ffffff')
+                        : (type === 'bad' ? '#7e22ce' : '#ffffff')
+                });
+            }
+        }
+
+        function addFloatingText(x, y, text, color = '#0f172a', size = 28) {
+            state.floatingTexts.push({
+                x,
+                y,
+                text,
+                color,
+                size,
+                vy: -2.2,
+                alpha: 1.0,
+                life: 45
+            });
+        }
+
+        function triggerScreenShake() {
+            appContainer.classList.remove('shake-effect');
+            void appContainer.offsetWidth; // リフロー強制でアニメーション再発火
+            appContainer.classList.add('shake-effect');
+        }
+
+        /**
+         * ============================================================================
+         * 6. タップ・クリック判定（高齢者でも押しやすい広めの当たり判定）
+         * ============================================================================
+         */
+        function handlePointerDown(clientX, clientY) {
+            sound.unlock();
+
+            if (state.mode !== 'playing') return;
+
+            const rect = canvas.getBoundingClientRect();
+            const px = clientX - rect.left;
+            const py = clientY - rect.top;
+
+            // 後ろ（手前に描画されている泡）から優先的に判定
+            for (let i = state.bubbles.length - 1; i >= 0; i--) {
+                const b = state.bubbles[i];
+                const dx = px - b.x;
+                const dy = py - b.y;
+                const dist = Math.hypot(dx, dy);
+
+                // タップしやすさのため当たり判定を実際の見た目より1.22倍広く取る（おじゃま泡は厳密に）
+                const hitMultiplier = b.type === 'bad' ? 0.95 : 1.22;
+
+                if (dist <= b.radius * hitMultiplier) {
+                    popBubble(i);
+                    return; // 1タップにつき1つ確実に破裂させる
+                }
+            }
+        }
+
+        function popBubble(index) {
+            const b = state.bubbles[index];
+            state.bubbles.splice(index, 1);
+
+            const now = performance.now();
+
+            // おじゃま泡（紫）の場合
+            if (b.type === 'bad') {
+                sound.playBadPop();
+                if (navigator.vibrate) navigator.vibrate([60, 40, 60]);
+                triggerScreenShake();
+
+                state.combo = 0;
+                updateComboUI();
+                state.score = Math.max(0, state.score - 30);
+                scoreDisplay.textContent = state.score.toLocaleString();
+
+                createPopEffects(b.x, b.y, b.radius, 'bad');
+                addFloatingText(b.x, b.y, '-30', '#9333ea', 32);
+                return;
+            }
+
+            // コンボ判定（1.3秒以内に連続でつぶしたらコンボ継続）
+            if (now - state.lastPopTime < 1300) {
+                state.combo++;
+            } else {
+                state.combo = 1;
+            }
+            state.lastPopTime = now;
+            if (state.combo > state.maxCombo) {
+                state.maxCombo = state.combo;
+            }
+
+            // スコア計算
+            const basePoints = b.type === 'golden' ? 50 : 10;
+            const comboBonus = Math.min(state.combo - 1, 10) * 2;
+            const gained = basePoints + comboBonus;
+
+            state.score += gained;
+            state.poppedCount++;
+
+            // フィードバック演出（音・振動・画面揺れ・パーティクル）
+            if (b.type === 'golden') {
+                sound.playGoldenPop();
+                if (navigator.vibrate) navigator.vibrate([30, 30, 50]);
+                triggerScreenShake();
+                addFloatingText(b.x, b.y, `+${gained} ✨`, '#d97706', 36);
+            } else {
+                const pitch = Math.min(1.0 + (state.combo - 1) * 0.04, 1.5);
+                sound.playPop(pitch);
+                if (navigator.vibrate) navigator.vibrate(18);
+                if (state.combo >= 5) triggerScreenShake();
+                addFloatingText(b.x, b.y, `+${gained}`, '#0369a1', 28);
+            }
+
+            createPopEffects(b.x, b.y, b.radius, b.type);
+            scoreDisplay.textContent = state.score.toLocaleString();
+            updateComboUI();
+        }
+
+        function updateComboUI() {
+            if (state.combo >= 2) {
+                comboBadge.textContent = `🔥 ${state.combo}れんぞく！`;
+                comboBadge.classList.remove('hidden');
+                comboBadge.style.transform = 'scale(1.15)';
+                setTimeout(() => {
+                    comboBadge.style.transform = 'scale(1.0)';
+                }, 90);
+            } else {
+                comboBadge.classList.add('hidden');
+            }
+        }
+
+        // マルチタッチ対応（2本指で交互に連打してもすべて反応する！）
+        canvas.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            for (let i = 0; i < e.changedTouches.length; i++) {
+                const t = e.changedTouches[i];
+                handlePointerDown(t.clientX, t.clientY);
+            }
+        }, { passive: false });
+
+        canvas.addEventListener('mousedown', (e) => {
+            handlePointerDown(e.clientX, e.clientY);
+        });
+
+        /**
+         * ============================================================================
+         * 7. 画面遷移・ゲーム進行制御
+         * ============================================================================
+         */
+        function startGame(difficultyKey) {
+            sound.unlock();
+            sound.playPop(1.1);
+
+            state.difficulty = difficultyKey;
+            const cfg = DIFFICULTY_CONFIG[difficultyKey];
+
+            state.mode = 'playing';
+            state.score = 0;
+            state.poppedCount = 0;
+            state.combo = 0;
+            state.maxCombo = 0;
+            state.lastPopTime = 0;
+            state.timeLeft = cfg.duration;
+            state.spawnTimer = 0;
+            state.bubbles = [];
+            state.particles = [];
+            state.ripples = [];
+            state.floatingTexts = [];
+
+            // UI切り替え
+            startScreen.classList.add('hidden');
+            resultScreen.classList.add('hidden');
+            hudPanel.classList.remove('hidden');
+            quitBtn.classList.remove('hidden');
+            headerSpacer.classList.add('hidden');
+            comboBadge.classList.add('hidden');
+
+            scoreDisplay.textContent = '0';
+            updateTimeUI();
+
+            // 開始直後に画面内にいくつか泡を用意しておく（すぐ押せるように）
+            for (let i = 0; i < 6; i++) {
+                spawnBubble(false);
+                const b = state.bubbles[state.bubbles.length - 1];
+                b.y = canvasHeight * (0.35 + Math.random() * 0.55);
+            }
+        }
+
+        function updateTimeUI() {
+            if (state.timeLeft === Infinity) {
+                timeDisplay.textContent = 'ずっと';
+                timeBox.classList.remove('border-rose-500', 'bg-rose-50');
+                timeBox.classList.add('border-emerald-500');
+                timeDisplay.classList.remove('text-rose-600');
+                return;
+            }
+
+            const sec = Math.max(0, Math.ceil(state.timeLeft));
+            timeDisplay.textContent = `${sec}びょう`;
+
+            // 残り10秒以下で赤く強調
+            if (sec <= 10) {
+                timeBox.classList.remove('border-emerald-500');
+                timeBox.classList.add('border-rose-500', 'bg-rose-50');
+                timeDisplay.classList.add('text-rose-600');
+            } else {
+                timeBox.classList.remove('border-rose-500', 'bg-rose-50');
+                timeBox.classList.add('border-emerald-500');
+                timeDisplay.classList.remove('text-rose-600');
+            }
+        }
+
+        function finishGame() {
+            state.mode = 'result';
+            sound.playFinish();
+            if (navigator.vibrate) navigator.vibrate([80, 50, 120]);
+
+            const cfg = DIFFICULTY_CONFIG[state.difficulty];
+            const isNewRecord = saveHighScore(state.difficulty, state.score);
+
+            // HUD非表示・リザルト表示
+            hudPanel.classList.add('hidden');
+            quitBtn.classList.add('hidden');
+            headerSpacer.classList.remove('hidden');
+            resultScreen.classList.remove('hidden');
+
+            document.getElementById('resultDifficultyLabel').textContent = `コース：${cfg.label}`;
+            document.getElementById('finalScoreDisplay').textContent = state.score.toLocaleString();
+            document.getElementById('poppedCountDisplay').textContent = state.poppedCount.toLocaleString();
+            document.getElementById('maxComboDisplay').textContent = state.maxCombo.toLocaleString();
+            document.getElementById('resultBestScore').textContent = state.highScores[state.difficulty].toLocaleString();
+
+            const newRecordBadge = document.getElementById('newRecordBadge');
+            if (isNewRecord && state.score > 0) {
+                newRecordBadge.classList.remove('hidden');
+            } else {
+                newRecordBadge.classList.add('hidden');
+            }
+
+            document.getElementById('retryBtn').onclick = () => startGame(state.difficulty);
+        }
+
+        function showStartScreen() {
+            sound.playPop(0.9);
+            state.mode = 'title';
+            state.bubbles = [];
+            resultScreen.classList.add('hidden');
+            hudPanel.classList.add('hidden');
+            quitBtn.classList.add('hidden');
+            headerSpacer.classList.remove('hidden');
+            startScreen.classList.remove('hidden');
+            updateHighScoreUI();
+        }
+
+        // 中断ボタン（エンドレスモードの場合はそのまま結果画面へ）
+        quitBtn.addEventListener('click', () => {
+            if (state.difficulty === 'endless' && state.poppedCount > 0) {
+                finishGame();
+            } else {
+                showStartScreen();
+            }
+        });
+
+        // サウンド切替ボタン
+        soundToggleBtn.addEventListener('click', () => {
+            const isOn = sound.toggle();
+            if (isOn) {
+                soundIcon.textContent = '🔊';
+                soundText.textContent = 'おと：あり';
+                soundToggleBtn.classList.replace('border-slate-400', 'border-sky-500');
+            } else {
+                soundIcon.textContent = '🔇';
+                soundText.textContent = 'おと：なし';
+                soundToggleBtn.classList.replace('border-sky-500', 'border-slate-400');
+            }
+        });
+
+        /**
+         * ============================================================================
+         * 8. メイン描画＆アニメーションループ
+         * ============================================================================
+         */
+        function drawBubble(b) {
+            ctx.save();
+            ctx.translate(b.x, b.y);
+
+            if (b.type === 'golden') {
+                // 金色のレア泡（キラキラ輝くグラデーション）
+                const grad = ctx.createRadialGradient(-b.radius * 0.3, -b.radius * 0.3, b.radius * 0.1, 0, 0, b.radius);
+                grad.addColorStop(0, '#fef08a');
+                grad.addColorStop(0.6, '#f59e0b');
+                grad.addColorStop(1, '#b45309');
+
+                ctx.beginPath();
+                ctx.arc(0, 0, b.radius, 0, Math.PI * 2);
+                ctx.fillStyle = grad;
+                ctx.fill();
+                ctx.lineWidth = 4;
+                ctx.strokeStyle = '#ffffff';
+                ctx.stroke();
+
+                // 中央に星マーク
+                ctx.fillStyle = '#ffffff';
+                ctx.font = `900 ${Math.round(b.radius * 0.7)}px "Zen Maru Gothic", sans-serif`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText('★', 0, 2);
+
+            } else if (b.type === 'bad') {
+                // おじゃま泡（濃い紫＋バツ印で高齢の方にも直感的に危険と分かる）
+                const grad = ctx.createRadialGradient(-b.radius * 0.3, -b.radius * 0.3, b.radius * 0.1, 0, 0, b.radius);
+                grad.addColorStop(0, '#a855f7');
+                grad.addColorStop(0.7, '#581c87');
+                grad.addColorStop(1, '#3b0764');
+
+                ctx.beginPath();
+                ctx.arc(0, 0, b.radius, 0, Math.PI * 2);
+                ctx.fillStyle = grad;
+                ctx.fill();
+                ctx.lineWidth = 4;
+                ctx.strokeStyle = '#e9d5ff';
+                ctx.stroke();
+
+                ctx.fillStyle = '#f3e8ff';
+                ctx.font = `900 ${Math.round(b.radius * 0.75)}px "Zen Maru Gothic", sans-serif`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText('✕', 0, 2);
+
+            } else {
+                // 通常のシャボン玉・水泡
+                const grad = ctx.createRadialGradient(-b.radius * 0.3, -b.radius * 0.3, b.radius * 0.1, 0, 0, b.radius);
+                grad.addColorStop(0, 'rgba(255, 255, 255, 0.85)');
+                grad.addColorStop(0.45, b.color.fill);
+                grad.addColorStop(1, b.color.stroke);
+
+                ctx.beginPath();
+                ctx.arc(0, 0, b.radius, 0, Math.PI * 2);
+                ctx.fillStyle = grad;
+                ctx.fill();
+
+                ctx.lineWidth = 3.5;
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+                ctx.stroke();
+
+                // つやつやの光沢ハイライト（左上の白い楕円）
+                ctx.beginPath();
+                ctx.ellipse(-b.radius * 0.36, -b.radius * 0.36, b.radius * 0.24, b.radius * 0.13, -Math.PI / 4, 0, Math.PI * 2);
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+                ctx.fill();
+            }
+
+            ctx.restore();
+        }
+
+        function updateAndDraw(timestamp) {
+            if (!state.lastFrameTime) state.lastFrameTime = timestamp;
+            const dt = Math.min((timestamp - state.lastFrameTime) / 1000, 0.1);
+            state.lastFrameTime = timestamp;
+
+            ctx.clearRect(0, 0, canvasWidth, canvasHeight);
+
+            // 1. ゲーム進行中のタイマー＆泡生成ロジック
+            if (state.mode === 'playing') {
+                if (state.timeLeft !== Infinity) {
+                    state.timeLeft -= dt;
+                    updateTimeUI();
+                    if (state.timeLeft <= 0) {
+                        state.timeLeft = 0;
+                        updateTimeUI();
+                        finishGame();
+                    }
+                }
+
+                // コンボ時間切れチェック
+                if (state.combo > 0 && timestamp - state.lastPopTime > 1300) {
+                    state.combo = 0;
+                    updateComboUI();
+                }
+
+                // 新しい泡の出現
+                const cfg = DIFFICULTY_CONFIG[state.difficulty];
+                state.spawnTimer += dt * 1000;
+                if (state.spawnTimer >= cfg.spawnInterval && state.bubbles.length < cfg.maxBubbles) {
+                    state.spawnTimer = 0;
+                    spawnBubble(false);
+                }
+            } else {
+                // タイトル・リザルト画面では背景にゆったり装飾用の泡を浮かべる
+                state.spawnTimer += dt * 1000;
+                if (state.spawnTimer >= 900 && state.bubbles.length < 10) {
+                    state.spawnTimer = 0;
+                    spawnBubble(true);
+                }
+            }
+
+            // 2. 泡の移動と描画
+            for (let i = state.bubbles.length - 1; i >= 0; i--) {
+                const b = state.bubbles[i];
+                b.y -= b.vy * (dt * 60);
+                b.wobblePhase += b.wobbleSpeed * (dt * 60);
+                b.x += Math.sin(b.wobblePhase) * b.wobbleAmp;
+
+                // 画面左右端からはみ出さないように制限
+                if (b.x < b.radius + 8) b.x = b.radius + 8;
+                if (b.x > canvasWidth - b.radius - 8) b.x = canvasWidth - b.radius - 8;
+
+                drawBubble(b);
+
+                // 画面上端を抜けたら削除
+                if (b.y < -b.radius - 20) {
+                    state.bubbles.splice(i, 1);
+                }
+            }
+
+            // 3. 波紋エフェクトの更新・描画
+            for (let i = state.ripples.length - 1; i >= 0; i--) {
+                const r = state.ripples[i];
+                r.radius += (r.maxRadius - r.radius) * 0.22;
+                r.alpha -= 0.055;
+
+                if (r.alpha <= 0) {
+                    state.ripples.splice(i, 1);
+                    continue;
+                }
+
+                ctx.save();
+                ctx.beginPath();
+                ctx.arc(r.x, r.y, r.radius, 0, Math.PI * 2);
+                ctx.strokeStyle = r.color;
+                ctx.globalAlpha = Math.max(0, r.alpha);
+                ctx.lineWidth = 4;
+                ctx.stroke();
+                ctx.restore();
+            }
+
+            // 4. 水しぶきパーティクルの更新・描画
+            for (let i = state.particles.length - 1; i >= 0; i--) {
+                const p = state.particles[i];
+                p.x += p.vx;
+                p.y += p.vy;
+                p.vy += 0.18; // わずかな重力
+                p.alpha -= 0.04;
+
+                if (p.alpha <= 0) {
+                    state.particles.splice(i, 1);
+                    continue;
+                }
+
+                ctx.save();
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+                ctx.fillStyle = p.color;
+                ctx.globalAlpha = Math.max(0, p.alpha);
+                ctx.fill();
+                ctx.restore();
+            }
+
+            // 5. スコアポップアップ文字の更新・描画
+            for (let i = state.floatingTexts.length - 1; i >= 0; i--) {
+                const ft = state.floatingTexts[i];
+                ft.y += ft.vy;
+                ft.life--;
+                if (ft.life < 15) {
+                    ft.alpha = ft.life / 15;
+                }
+
+                if (ft.life <= 0) {
+                    state.floatingTexts.splice(i, 1);
+                    continue;
+                }
+
+                ctx.save();
+                ctx.globalAlpha = Math.max(0, ft.alpha);
+                ctx.font = `900 ${ft.size}px "Zen Maru Gothic", sans-serif`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.lineWidth = 5;
+                ctx.strokeStyle = '#ffffff';
+                ctx.strokeText(ft.text, ft.x, ft.y);
+                ctx.fillStyle = ft.color;
+                ctx.fillText(ft.text, ft.x, ft.y);
+                ctx.restore();
+            }
+
+            requestAnimationFrame(updateAndDraw);
+        }
+
+        // 初期化処理
+        window.onload = function () {
+            resizeCanvas();
+            loadHighScores();
+            // 初期背景の泡をいくつか配置
+            for (let i = 0; i < 6; i++) {
+                spawnBubble(true);
+                state.bubbles[i].y = Math.random() * canvasHeight;
+            }
+            requestAnimationFrame(updateAndDraw);
+        };
+    </script>
+</body>
+</html>
